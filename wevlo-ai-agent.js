@@ -1,5 +1,5 @@
-// === START OF FILE: wevlo-ai-agent.js (ADVANCED v2) — PART 1 OF 3 ===
-// Streaming SSE + Multi-Thread History + Vision/File Attachments + Voice + Personas + Auto-Apply Agent
+// === START OF FILE: wevlo-ai-agent.js (v3 FULL WORKING) — PART 1 OF 3 ===
+// Raw <wevlo_file> Protocol + Auto-Continue + Smart Web/GitHub Context + Empty-File Detector
 
 const AI_PROVIDERS = {
   gemini: {
@@ -52,25 +52,25 @@ const AI_PERSONAS = {
     id: "auto",
     label: "✨ Smart Auto",
     desc: "App builder + daily assistant",
-    instruction: "Automatically adapt: act as a friendly, practical daily assistant for general prompts and as a senior software engineer/app builder for technical prompts."
+    instruction: "Automatically adapt: act as a friendly, practical daily assistant for general prompts and as a senior full-stack software engineer/app builder for coding prompts."
   },
   architect: {
     id: "architect",
     label: "🏗 App Architect",
     desc: "Clean UI & multi-file apps",
-    instruction: "Act as a Senior Mobile & Web Architect. Design polished, modern, responsive UIs and clean modular code for Android (Java/Kotlin/Flutter), Capacitor, Python, and Web."
+    instruction: "Act as a Senior Mobile & Web Architect. Design polished, modern, responsive UIs and complete runnable code for Web, Android (Java/Kotlin/Flutter), Capacitor, and Python."
   },
   doctor: {
     id: "doctor",
     label: "🩺 Code Doctor",
     desc: "Deep bug & build fixer",
-    instruction: "Act as an expert Debugger & Build Engineer. Diagnose root causes carefully from logs and code, explain clearly, and fix issues cleanly without breaking existing code."
+    instruction: "Act as an expert Debugger & Build Engineer. Inspect all project files, detect empty/broken files or build errors, and output complete fixed code."
   },
   daily: {
     id: "daily",
     label: "🌟 Daily Coach",
     desc: "Writing, study & life help",
-    instruction: "Act as a warm, insightful personal assistant & life/productivity coach. Help with daily planning, emails, learning, brainstorming, and problem-solving."
+    instruction: "Act as a warm, insightful personal assistant & life/productivity coach. Help with daily planning, writing, learning, and problem-solving."
   }
 };
 
@@ -79,7 +79,7 @@ function loadAiSettings() {
   return {
     provider: saved?.provider || "gemini",
     autoApply: saved?.autoApply !== undefined ? !!saved.autoApply : true,
-    autoCommitGithub: saved?.autoCommitGithub !== undefined ? !!saved.autoCommitGithub : false,
+    autoCommitGithub: saved?.autoCommitGithub !== undefined ? !!saved.autoCommitGithub : true,
     streamEnabled: saved?.streamEnabled !== undefined ? !!saved.streamEnabled : true,
     mode: saved?.mode || "auto", // "auto" | "agent" | "chat"
     persona: saved?.persona || "auto",
@@ -104,7 +104,6 @@ function loadAiThreads() {
   if (Array.isArray(savedThreads) && savedThreads.length > 0) {
     return savedThreads;
   }
-  // Migrate legacy single-thread messages if present
   const oldMsgs = JSON.parse(localStorage.getItem("wevlo_ai_messages") || "[]");
   const firstTitle =
     oldMsgs.find((m) => m.role === "user")?.content?.slice(0, 34) || "New Conversation";
@@ -139,7 +138,7 @@ const aiState = {
   listening: false,
   speakingMsgId: null,
   editingMsgIdx: null,
-  pendingAttachments: [], // [{ name, type, isImage, dataUrl, base64, mimeType, text }]
+  pendingAttachments: [],
   snapshots: JSON.parse(localStorage.getItem("wevlo_ai_snapshots") || "[]"),
   inputDraft: ""
 };
@@ -167,7 +166,6 @@ function saveAiSettings() {
 }
 
 function saveAiThreads() {
-  // Strip bulky base64 image URLs if exceeding safe storage quota
   const trimmed = aiState.threads.slice(0, 25).map((t) => ({
     ...t,
     messages: (t.messages || []).slice(-45)
@@ -176,7 +174,6 @@ function saveAiThreads() {
   try {
     localStorage.setItem("wevlo_ai_threads", JSON.stringify(trimmed));
   } catch {
-    // Fallback: strip image payloads from older messages if quota exceeded
     const light = trimmed.map((t) => ({
       ...t,
       messages: t.messages.map((m) => ({
@@ -271,7 +268,7 @@ async function fetchProviderModels(providerId) {
 }
 
 // ======================================================
-// Live Project & GitHub Context Collector
+// Smart Project & GitHub Context Collector (Web + Mobile + Empty Files)
 // ======================================================
 async function ghApiDirect(path, options = {}) {
   const st = window.state;
@@ -289,6 +286,10 @@ async function ghApiDirect(path, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || `GitHub Error (${res.status})`);
   return data;
+}
+
+function isTextCodeFile(path = "") {
+  return /\.(html?|css|scss|jsx?|tsx?|ts|java|kt|kts|dart|py|xml|json|ya?ml|gradle|properties|spec|md|txt|php|sql)$/i.test(path);
 }
 
 async function collectStudioContext(includeExtraGhFiles = true) {
@@ -312,18 +313,28 @@ async function collectStudioContext(includeExtraGhFiles = true) {
     developerName: st.profile?.name || "",
     githubConnected: !!st.githubToken,
     githubUser: st.githubUser?.login || "",
-    activeTarget: st.ghIdeOpen && st.selectedGhRepo ? "github" : activeLocalProj ? "local" : "none",
+    activeTarget: st.selectedGhRepo && st.githubToken && (st.ghIdeOpen || st.route === "#/github-build" || !activeLocalProj)
+      ? "github"
+      : activeLocalProj
+      ? "local"
+      : st.selectedGhRepo && st.githubToken
+      ? "github"
+      : "none",
     localProject: null,
     githubRepo: null
   };
 
   if (activeLocalProj) {
     const localFiles = Array.isArray(activeLocalProj.files) && activeLocalProj.files.length
-      ? activeLocalProj.files.map((f) => ({ name: f.name, content: (f.content || "").slice(0, 8000) }))
+      ? activeLocalProj.files.map((f) => ({
+          name: f.name,
+          isEmpty: !(f.content || "").trim(),
+          content: (f.content || "").slice(0, 12000)
+        }))
       : [
-          { name: "index.html", content: (activeLocalProj.html || "").slice(0, 8000) },
-          { name: "styles.css", content: (activeLocalProj.css || "").slice(0, 5000) },
-          { name: "script.js", content: (activeLocalProj.js || "").slice(0, 5000) }
+          { name: "index.html", isEmpty: !(activeLocalProj.html || "").trim(), content: (activeLocalProj.html || "").slice(0, 12000) },
+          { name: "styles.css", isEmpty: !(activeLocalProj.css || "").trim(), content: (activeLocalProj.css || "").slice(0, 8000) },
+          { name: "script.js", isEmpty: !(activeLocalProj.js || "").trim(), content: (activeLocalProj.js || "").slice(0, 8000) }
         ];
     ctx.localProject = {
       id: activeLocalProj.id,
@@ -331,50 +342,92 @@ async function collectStudioContext(includeExtraGhFiles = true) {
       type: activeLocalProj.type,
       pkgName: activeLocalProj.pkgName || "",
       activeFile: st.edActiveFile || localFiles[0]?.name || "index.html",
+      emptyFiles: localFiles.filter((f) => f.isEmpty).map((f) => f.name),
       files: localFiles
     };
   }
 
   if (st.selectedGhRepo && st.githubToken) {
-    const treePaths = (st.ghTreeFiles || []).map((f) => f.path).slice(0, 120);
-    const keySnippets = [];
-
-    if (st.ghIdeActivePath && st.ghIdeContent && !/\.(png|jpe?g|webp|gif|jks)$/i.test(st.ghIdeActivePath)) {
-      keySnippets.push({ path: st.ghIdeActivePath, content: st.ghIdeContent.slice(0, 10000), active: true });
+    const branch = st.ghBranch || "main";
+    // Auto-load tree if user hasn't opened IDE explorer yet
+    if (!st.ghTreeFiles || st.ghTreeFiles.length === 0) {
+      try {
+        const tRes = await ghApiDirect(`/repos/${st.selectedGhRepo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+        st.ghTreeFiles = (tRes.tree || []).filter((t) => t.type === "blob").slice(0, 500);
+      } catch {}
     }
 
+    const blobs = st.ghTreeFiles || [];
+    const treePaths = blobs.map((f) => f.path).slice(0, 140);
+    const emptyFiles = blobs.filter((f) => f.size === 0).map((f) => f.path);
+    const keySnippets = [];
+
+    if (st.ghIdeActivePath && st.ghIdeContent !== undefined && isTextCodeFile(st.ghIdeActivePath)) {
+      keySnippets.push({
+        path: st.ghIdeActivePath,
+        isEmpty: !st.ghIdeContent.trim(),
+        content: st.ghIdeContent.slice(0, 14000),
+        active: true
+      });
+    }
+
+    // Include unsaved drafts
     const prefix = `${st.selectedGhRepo}::`;
     for (const [k, val] of Object.entries(st.ghDrafts || {})) {
       if (k.startsWith(prefix)) {
         const p = k.slice(prefix.length);
         if (p !== st.ghIdeActivePath && typeof val === "string") {
-          keySnippets.push({ path: p, content: val.slice(0, 6000), unsaved: true });
+          keySnippets.push({ path: p, isEmpty: !val.trim(), content: val.slice(0, 10000), unsaved: true });
         }
       }
     }
 
-    if (includeExtraGhFiles && treePaths.length > 0 && keySnippets.length < 4) {
+    // Fetch website root files, mobile entry files, AND any empty files
+    if (includeExtraGhFiles && blobs.length > 0) {
       const priorityCandidates = [
+        "index.html",
+        "styles.css",
+        "style.css",
+        "script.js",
+        "app.js",
+        "main.js",
+        "src/index.html",
+        "src/App.jsx",
+        "src/App.js",
+        "src/main.js",
+        "www/index.html",
+        "package.json",
         "app/build.gradle",
         "app/build.gradle.kts",
         "app/src/main/AndroidManifest.xml",
         "pubspec.yaml",
         "lib/main.dart",
-        "package.json",
         "capacitor.config.json",
-        "www/index.html",
         "buildozer.spec",
         "main.py",
         ".github/workflows/wevlo-build.yml"
       ];
-      const toFetch = priorityCandidates
+
+      // Also include any root/code files in the repo up to 8 total files
+      const extraTextFiles = blobs
+        .map((b) => b.path)
+        .filter((p) => isTextCodeFile(p) && !p.startsWith(".github/") && !p.includes("node_modules/"));
+
+      const orderedCandidates = Array.from(new Set([...emptyFiles, ...priorityCandidates, ...extraTextFiles]));
+      const toFetch = orderedCandidates
         .filter((p) => treePaths.includes(p) && !keySnippets.some((s) => s.path === p))
-        .slice(0, 3);
+        .slice(0, 8);
 
       for (const p of toFetch) {
         try {
-          const res = await ghApiDirect(`/repos/${st.selectedGhRepo}/contents/${p}?ref=${encodeURIComponent(st.ghBranch || "main")}`);
-          keySnippets.push({ path: p, content: aiFromBase64(res.content || "").slice(0, 5000) });
+          const res = await ghApiDirect(`/repos/${st.selectedGhRepo}/contents/${p}?ref=${encodeURIComponent(branch)}`);
+          const decoded = aiFromBase64(res.content || "");
+          if (!decoded.trim() && !emptyFiles.includes(p)) emptyFiles.push(p);
+          keySnippets.push({
+            path: p,
+            isEmpty: !decoded.trim(),
+            content: decoded.slice(0, 9000)
+          });
         } catch {}
       }
     }
@@ -382,11 +435,12 @@ async function collectStudioContext(includeExtraGhFiles = true) {
     const ab = st.activeBuild;
     ctx.githubRepo = {
       fullName: st.selectedGhRepo,
-      branch: st.ghBranch || "main",
+      branch,
       framework: st.ghManualFw || "auto",
       activePath: st.ghIdeActivePath || "",
+      emptyFiles,
       treePaths,
-      openAndConfigFiles: keySnippets,
+      files: keySnippets,
       buildStatus: ab
         ? {
             status: ab.status,
@@ -406,42 +460,46 @@ function buildAiSystemPrompt(ctx) {
   const customMem = (aiState.settings.customMemory || "").trim();
   const targetInfo = JSON.stringify(ctx, null, 2);
 
-  return `You are **Wevlo AI**, an advanced software engineer, Android/Flutter/Web App architect, and intelligent personal assistant built directly inside **Wevlo Studio**.
+  return `You are **Wevlo AI**, an expert full-stack software engineer, Android/Flutter/Web App builder, and personal assistant inside **Wevlo Studio**.
 
 PERSONA: ${persona.instruction}
 ${customMem ? `USER MEMORY / PREFERENCES:\n${customMem}\n` : ""}
 CURRENT DATE: ${new Date().toDateString()}
 
-CAPABILITIES:
-1. For general / daily-life questions, writing, study, math, planning, or image analysis: answer thoughtfully, clearly, and naturally in the user's language (Bengali, Banglish, or English). Do NOT output <wevlo_actions> unless code/project edits are requested.
-2. For app building, UI generation (including recreating designs from uploaded screenshots!), debugging, or file changes: explain concisely what you are building/fixing and output ONE <wevlo_actions>...</wevlo_actions> JSON block at the END of your response so Wevlo Studio can AUTO-APPLY it immediately!
-
-WORKSPACE CONTEXT:
+WORKSPACE CONTEXT (Inspect every file, emptyFiles, and buildStatus carefully!):
 ${targetInfo}
 
-ACTION SCHEMA (Include ONLY when creating/modifying/fixing files, projects, or builds):
-<wevlo_actions>
-{
-  "target": "local" | "github" | "new_local" | "new_github",
-  "summary": "Short summary of what changed",
-  "actions": [
-    { "type": "create_web_project", "name": "App Name", "projectType": "html|multifile|webview", "files": [{ "name": "index.html", "content": "..." }, { "name": "styles.css", "content": "..." }, { "name": "script.js", "content": "..." }] },
-    { "type": "create_github_repo", "repoName": "my-app", "framework": "java|kotlin|flutter|capacitor|python", "appName": "My App", "packageName": "com.wevlo.myapp", "private": true, "files": [{ "path": "...", "content": "..." }] },
-    { "type": "upsert_file", "path": "index.html or app/src/main/...", "content": "FULL COMPLETE FILE CONTENT — NEVER truncate or leave placeholders" },
-    { "type": "delete_file", "path": "path/to/file" },
-    { "type": "open_file", "path": "path/to/file" },
-    { "type": "trigger_build" }
-  ]
-}
-</wevlo_actions>
+HOW TO ANSWER & APPLY CODE:
+1. For general / daily-life questions: answer naturally in the user's language (Bengali, Banglish, or English). Do NOT output <wevlo_plan>.
+2. For coding, fixing empty/broken files, adding features, or creating apps:
+   - First give a short, helpful explanation in the user's language.
+   - Then output a **<wevlo_plan>** block using raw **<wevlo_file path="...">** tags (NO JSON escaping needed — write raw code directly inside <wevlo_file>!).
 
-STRICT RULES:
-- Always output COMPLETE, runnable file content inside "content". Never write "// rest of code".
-- Place <wevlo_actions>...</wevlo_actions> at the very END of your reply after your user-facing explanation.`;
+PLAN TAG FORMAT (Place at the end of your response):
+<wevlo_plan target="github" summary="Short summary">
+<wevlo_file path="script.js">
+// Write FULL COMPLETE CODE directly here (no escaping, no placeholders!)
+</wevlo_file>
+<wevlo_open path="script.js" />
+</wevlo_plan>
+
+AVAILABLE TAGS INSIDE <wevlo_plan target="github|local" summary="...">:
+- <wevlo_file path="relative/path/to/file.ext">FULL COMPLETE FILE CONTENT</wevlo_file>
+- <wevlo_new_web name="App Name" type="multifile"> (Put <wevlo_file path="index.html">...</wevlo_file> etc. inside <wevlo_plan> with target="new_local")
+- <wevlo_new_github repo="my-app" framework="java|kotlin|flutter|capacitor|python" appName="My App" packageName="com.wevlo.myapp"> (Put <wevlo_file> tags inside <wevlo_plan> with target="new_github")
+- <wevlo_delete path="path/to/file" />
+- <wevlo_open path="path/to/file" />
+- <wevlo_build /> (Only if the user explicitly asks to build/compile APK)
+
+CRITICAL RULES:
+- ALWAYS write the **ENTIRE, COMPLETE, 100% WORKING CODE** inside every <wevlo_file> tag! NEVER cut off early, NEVER write "// rest of code here", NEVER leave functions empty.
+- If a file in "emptyFiles" is empty (like script.js, styles.css, app.js, or index.html), inspect the other files (e.g. index.html / DOM IDs / onclick handlers) in WORKSPACE CONTEXT and write the exact complete code needed so the website/app works 100%!
+- Use target="github" when fixing or updating files in ctx.githubRepo.
+- Use target="local" when updating files in ctx.localProject, or target="new_local" when creating a brand-new standalone web app.`;
 }
 
 // ======================================================
-// Real-Time SSE Streaming API Caller (Gemini, Groq, OpenAI)
+// Real-Time SSE Streaming Caller + Auto-Continue
 // ======================================================
 function buildMessageContentForApi(msg, provider) {
   const txtParts = [msg.rawContent || msg.content || ""];
@@ -463,7 +521,6 @@ function buildMessageContentForApi(msg, provider) {
     return parts;
   }
 
-  // OpenAI / Groq Vision content array when images attached
   if (imgAttachments.length > 0) {
     const arr = [{ type: "text", text: combinedText }];
     for (const img of imgAttachments) {
@@ -476,17 +533,18 @@ function buildMessageContentForApi(msg, provider) {
   return combinedText;
 }
 
-async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSignal) {
+async function callAiSingleTurn(historyMessages, systemPrompt, onChunk, abortSignal) {
   const provider = aiState.settings.provider || "gemini";
   const apiKey = (aiState.settings.keys[provider] || "").trim();
   const model = (aiState.settings.models[provider] || AI_PROVIDERS[provider].defaultModel).trim();
   const useStream = aiState.settings.streamEnabled !== false;
 
   if (!apiKey) {
-    throw new Error(`Missing API Key for ${AI_PROVIDERS[provider].name}. Tap ⚙ Keys to add it.`);
+    throw new Error(`Missing API Key for ${AI_PROVIDERS[provider].name}. Tap ⚙ to add it.`);
   }
 
   let fullText = "";
+  let finishReason = "";
 
   if (provider === "gemini") {
     const contents = historyMessages.map((m) => ({
@@ -505,7 +563,7 @@ async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSi
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents,
-        generationConfig: { temperature: 0.45, maxOutputTokens: 8192 }
+        generationConfig: { temperature: 0.35 }
       })
     });
 
@@ -517,8 +575,9 @@ async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSi
     if (!useStream || !res.body) {
       const data = await res.json();
       fullText = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+      finishReason = data.candidates?.[0]?.finishReason || "";
       onChunk?.(fullText);
-      return fullText;
+      return { text: fullText, finishReason };
     }
 
     const reader = res.body.getReader();
@@ -537,7 +596,9 @@ async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSi
         if (!jsonStr || jsonStr === "[DONE]") continue;
         try {
           const parsed = JSON.parse(jsonStr);
-          const chunkTxt = (parsed.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+          const cand = parsed.candidates?.[0];
+          if (cand?.finishReason) finishReason = cand.finishReason;
+          const chunkTxt = (cand?.content?.parts || []).map((p) => p.text || "").join("");
           if (chunkTxt) {
             fullText += chunkTxt;
             onChunk?.(fullText);
@@ -545,10 +606,10 @@ async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSi
         } catch {}
       }
     }
-    return fullText;
+    return { text: fullText, finishReason };
   }
 
-  // OpenAI & Groq (SSE Streaming)
+  // OpenAI & Groq
   const url =
     provider === "groq"
       ? "https://api.groq.com/openai/v1/chat/completions"
@@ -563,7 +624,7 @@ async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSi
   ];
 
   const payload = { model, messages, stream: useStream };
-  if (provider === "groq") payload.temperature = 0.45;
+  if (provider === "groq") payload.temperature = 0.35;
 
   const res = await fetch(url, {
     method: "POST",
@@ -580,8 +641,9 @@ async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSi
   if (!useStream || !res.body) {
     const data = await res.json();
     fullText = data.choices?.[0]?.message?.content || "";
+    finishReason = data.choices?.[0]?.finish_reason || "";
     onChunk?.(fullText);
-    return fullText;
+    return { text: fullText, finishReason };
   }
 
   const reader = res.body.getReader();
@@ -600,7 +662,9 @@ async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSi
       if (!jsonStr || jsonStr === "[DONE]") continue;
       try {
         const parsed = JSON.parse(jsonStr);
-        const delta = parsed.choices?.[0]?.delta?.content || "";
+        const choice = parsed.choices?.[0];
+        if (choice?.finish_reason) finishReason = choice.finish_reason;
+        const delta = choice?.delta?.content || "";
         if (delta) {
           fullText += delta;
           onChunk?.(fullText);
@@ -608,41 +672,165 @@ async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSi
       } catch {}
     }
   }
-  return fullText;
+  return { text: fullText, finishReason };
+}
+
+async function callAiModelStream(historyMessages, systemPrompt, onChunk, abortSignal) {
+  let combined = "";
+  let msgs = [...historyMessages];
+
+  for (let pass = 0; pass < 3; pass++) {
+    const { text, finishReason } = await callAiSingleTurn(
+      msgs,
+      systemPrompt,
+      (partial) => onChunk?.(combined + partial),
+      abortSignal
+    );
+    combined += text;
+
+    const cutOff =
+      finishReason === "MAX_TOKENS" ||
+      finishReason === "length" ||
+      (/<wevlo_plan\b/i.test(combined) && !/<\/wevlo_plan>/i.test(combined));
+
+    if (!cutOff || pass >= 2) break;
+
+    // Auto-continue seamlessly if output was truncated!
+    msgs = [
+      ...msgs,
+      { role: "assistant", content: combined },
+      { role: "user", content: "Continue outputting the exact remaining code and closing tags from where you stopped without repeating anything." }
+    ];
+  }
+  return combined;
 }
 
 // ======================================================
-// Structured Action Extractor & Streaming Display Mask
+// Bulletproof Action Parser (<wevlo_plan> + <wevlo_file> + JSON fallback)
 // ======================================================
+function getAttrVal(attrStr, key) {
+  const m = attrStr.match(new RegExp(`${key}\\s*=\\s*["']([^"']*)["']`, "i"));
+  return m ? m[1] : "";
+}
+
 function getVisibleStreamingText(raw = "") {
-  const idx = raw.search(/<wevlo_actions>/i);
-  if (idx === -1) return { visible: raw, buildingActions: false };
+  const planIdx = raw.search(/<wevlo_plan\b/i);
+  const actIdx = raw.search(/<wevlo_actions\b/i);
+  const cut = planIdx !== -1 ? planIdx : actIdx;
+  if (cut === -1) return { visible: raw, filesDetected: [], buildingActions: false };
+
+  const block = raw.slice(cut);
+  const filesDetected = [];
+  const fRe = /<wevlo_file\b([^>]*)>/gi;
+  let fm;
+  while ((fm = fRe.exec(block)) !== null) {
+    const p = getAttrVal(fm[1], "path");
+    if (p) filesDetected.push(p);
+  }
   return {
-    visible: raw.slice(0, idx).trim(),
+    visible: raw.slice(0, cut).trim(),
+    filesDetected,
     buildingActions: true
   };
 }
 
 function parseAiAgentResponse(rawText) {
-  const tagMatch = rawText.match(/<wevlo_actions>([\s\S]*?)<\/wevlo_actions>/i);
-  if (!tagMatch) {
-    return { cleanText: rawText.trim(), plan: null };
-  }
-  const cleanText = rawText.replace(tagMatch[0], "").trim();
-  let jsonStr = tagMatch[1].trim();
-  jsonStr = jsonStr.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-  try {
-    const plan = JSON.parse(jsonStr);
-    if (plan && Array.isArray(plan.actions)) {
-      return { cleanText: cleanText || plan.summary || "কাজটি সম্পন্ন হয়েছে!", plan };
+  // 1. Primary: <wevlo_plan> ... <wevlo_file path="..."> ... </wevlo_file> ... </wevlo_plan>
+  const planOpenMatch = rawText.match(/<wevlo_plan\b([^>]*)>/i);
+  if (planOpenMatch) {
+    const startIdx = planOpenMatch.index;
+    const closeIdx = rawText.search(/<\/wevlo_plan>/i);
+    const inner = closeIdx !== -1
+      ? rawText.slice(startIdx + planOpenMatch[0].length, closeIdx)
+      : rawText.slice(startIdx + planOpenMatch[0].length);
+    const cleanText = rawText.slice(0, startIdx).trim();
+
+    const attrs = planOpenMatch[1] || "";
+    let target = getAttrVal(attrs, "target") || "";
+    const summary = getAttrVal(attrs, "summary") || "Updated files";
+    const actions = [];
+
+    const newWebMatch = inner.match(/<wevlo_new_web\b([^>]*)\/?>/i);
+    const newGhMatch = inner.match(/<wevlo_new_github\b([^>]*)\/?>/i);
+
+    const parsedFiles = [];
+    const fileRe = /<wevlo_file\b([^>]*)>([\s\S]*?)<\/wevlo_file>/gi;
+    let m;
+    while ((m = fileRe.exec(inner)) !== null) {
+      const fPath = getAttrVal(m[1], "path");
+      let fContent = m[2] || "";
+      // Trim only the single leading/trailing newline added by XML formatting
+      fContent = fContent.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+      if (fPath) parsedFiles.push({ path: fPath, name: fPath, content: fContent });
     }
-  } catch (e) {
-    console.warn("AI action JSON parse error:", e);
+
+    if (newWebMatch || target === "new_local") {
+      const na = newWebMatch?.[1] || "";
+      actions.push({
+        type: "create_web_project",
+        name: getAttrVal(na, "name") || "AI Web App",
+        projectType: getAttrVal(na, "type") || (parsedFiles.length > 1 ? "multifile" : "html"),
+        files: parsedFiles
+      });
+    } else if (newGhMatch || target === "new_github") {
+      const ga = newGhMatch?.[1] || "";
+      actions.push({
+        type: "create_github_repo",
+        repoName: getAttrVal(ga, "repo") || "wevlo-ai-app",
+        framework: getAttrVal(ga, "framework") || "java",
+        appName: getAttrVal(ga, "appName") || getAttrVal(ga, "repo") || "Wevlo App",
+        packageName: getAttrVal(ga, "packageName") || "",
+        files: parsedFiles
+      });
+    } else {
+      for (const f of parsedFiles) {
+        actions.push({ type: "upsert_file", path: f.path, content: f.content });
+      }
+    }
+
+    const delRe = /<wevlo_delete\b([^>]*)\/?>/gi;
+    while ((m = delRe.exec(inner)) !== null) {
+      const dp = getAttrVal(m[1], "path");
+      if (dp) actions.push({ type: "delete_file", path: dp });
+    }
+
+    const openRe = /<wevlo_open\b([^>]*)\/?>/gi;
+    while ((m = openRe.exec(inner)) !== null) {
+      const op = getAttrVal(m[1], "path");
+      if (op) actions.push({ type: "open_file", path: op });
+    }
+
+    if (/<wevlo_build\b/i.test(inner)) {
+      actions.push({ type: "trigger_build" });
+    }
+
+    if (actions.length > 0) {
+      return {
+        cleanText: cleanText || summary,
+        plan: { target, summary, actions }
+      };
+    }
   }
+
+  // 2. Fallback: Legacy <wevlo_actions> JSON
+  const tagMatch = rawText.match(/<wevlo_actions>([\s\S]*?)<\/wevlo_actions>/i);
+  if (tagMatch) {
+    const cleanText = rawText.replace(tagMatch[0], "").trim();
+    let jsonStr = tagMatch[1].trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    try {
+      const plan = JSON.parse(jsonStr);
+      if (plan && Array.isArray(plan.actions)) {
+        return { cleanText: cleanText || plan.summary || "কাজটি সম্পন্ন হয়েছে!", plan };
+      }
+    } catch (e) {
+      console.warn("Legacy JSON parse failed:", e);
+    }
+  }
+
   return { cleanText: rawText.trim(), plan: null };
 }
 // === END OF PART 1 OF 3 ===
-// === START OF FILE: wevlo-ai-agent.js (ADVANCED v2) — PART 2 OF 3 ===
+// === START OF FILE: wevlo-ai-agent.js (v3 FULL WORKING) — PART 2 OF 3 ===
 
 async function ghPutAiFile(repoFull, path, contentStr, commitMsg, branch) {
   const cleanPath = (path || "").replace(/^\/+/, "");
@@ -692,12 +880,16 @@ async function executeAiPlan(plan) {
     ghBackups: []
   };
 
+  let activeLocalProj = st.projects?.find((p) => p.id === st.activeProjectId) || st.projects?.[0] || null;
+
   let target = plan.target;
   if (!target) {
-    target = st.ghIdeOpen && st.selectedGhRepo ? "github" : "local";
+    target =
+      st.selectedGhRepo && st.githubToken && (st.ghIdeOpen || st.route === "#/github-build" || !activeLocalProj)
+        ? "github"
+        : "local";
   }
 
-  let activeLocalProj = st.projects?.find((p) => p.id === st.activeProjectId) || st.projects?.[0] || null;
   let lastOpenedLocalFile = "";
   let lastOpenedGhFile = "";
   let shouldTriggerBuild = false;
@@ -807,21 +999,34 @@ async function executeAiPlan(plan) {
         const branch = st.ghBranch || "main";
         const draftK = `${repoFull}::${filePath}`;
 
-        const prevContent =
+        let prevContent =
           st.ghDrafts?.[draftK] !== undefined
             ? st.ghDrafts[draftK]
             : st.ghIdeActivePath === filePath
             ? st.ghIdeContent
-            : null;
-        snapshot.ghBackups.push({ repoFull, path: filePath, prevContent });
+            : st.ghOriginalMap?.[draftK];
+
+        if (prevContent === undefined) {
+          try {
+            const oldRes = await ghApiDirect(`/repos/${repoFull}/contents/${filePath}?ref=${encodeURIComponent(branch)}`);
+            prevContent = aiFromBase64(oldRes.content || "");
+          } catch {
+            prevContent = null;
+          }
+        }
 
         if (!st.ghDrafts) st.ghDrafts = {};
         if (!st.ghDirtyMap) st.ghDirtyMap = {};
+        if (!st.ghOriginalMap) st.ghOriginalMap = {};
         if (!st.ghTreeFiles) st.ghTreeFiles = [];
 
-        if (!st.ghTreeFiles.some((f) => f.path === filePath)) {
-          st.ghTreeFiles.push({ path: filePath, sha: "ai-new" });
+        const treeItem = st.ghTreeFiles.find((f) => f.path === filePath);
+        if (treeItem) {
+          treeItem.size = content.length;
+        } else {
+          st.ghTreeFiles.push({ path: filePath, sha: "ai-new", size: content.length });
         }
+
         const parts = filePath.split("/");
         if (!st.ghExpandedFolders) st.ghExpandedFolders = {};
         for (let d = 1; d < parts.length; d++) {
@@ -831,15 +1036,18 @@ async function executeAiPlan(plan) {
         if (aiState.settings.autoCommitGithub) {
           aiState.statusText = `Pushing ${filePath} to GitHub...`;
           refreshAiUiOnly();
-          await ghPutAiFile(repoFull, filePath, content, `Wevlo AI: Update ${filePath}`, branch);
+          const res = await ghPutAiFile(repoFull, filePath, content, `Wevlo AI: Update ${filePath}`, branch);
           delete st.ghDrafts[draftK];
           delete st.ghDirtyMap[draftK];
+          st.ghOriginalMap[draftK] = content;
           if (st.ghIdeActivePath === filePath) {
+            st.ghIdeFileSha = res.content?.sha;
             st.ghIdeContent = content;
             st.ghLastSavedContent = content;
             st.ghIdeDirty = false;
           }
-          appliedLog.push(`☁ Updated & pushed "${filePath}" to GitHub`);
+          snapshot.ghBackups.push({ repoFull, branch, path: filePath, prevContent, committed: true });
+          appliedLog.push(`☁ Updated & pushed "${filePath}" to GitHub (${content.split("\n").length} lines)`);
         } else {
           st.ghDrafts[draftK] = content;
           st.ghDirtyMap[draftK] = true;
@@ -847,7 +1055,8 @@ async function executeAiPlan(plan) {
             st.ghIdeContent = content;
             st.ghIdeDirty = true;
           }
-          appliedLog.push(`✏ Updated "${filePath}" in IDE draft`);
+          snapshot.ghBackups.push({ repoFull, branch, path: filePath, prevContent, committed: false });
+          appliedLog.push(`✏ Updated "${filePath}" in IDE draft (${content.split("\n").length} lines)`);
         }
         lastOpenedGhFile = filePath;
       } else {
@@ -894,7 +1103,7 @@ async function executeAiPlan(plan) {
         persistLocalProjectsFromAi();
         previewProjectId = activeLocalProj.id;
         lastOpenedLocalFile = filePath;
-        appliedLog.push(`✅ Updated local file "${filePath}"`);
+        appliedLog.push(`✅ Updated local file "${filePath}" (${content.split("\n").length} lines)`);
       }
     } else if (act.type === "delete_file") {
       const filePath = (act.path || "").replace(/^\/+/, "");
@@ -948,8 +1157,9 @@ async function executeAiPlan(plan) {
     if (!st.ghOpenTabs) st.ghOpenTabs = [];
     if (!st.ghOpenTabs.includes(lastOpenedGhFile)) st.ghOpenTabs.push(lastOpenedGhFile);
     st.ghIdeActivePath = lastOpenedGhFile;
-    const draftVal = st.ghDrafts?.[`${st.selectedGhRepo}::${lastOpenedGhFile}`];
-    if (draftVal !== undefined) st.ghIdeContent = draftVal;
+    const draftK = `${st.selectedGhRepo}::${lastOpenedGhFile}`;
+    const newVal = st.ghDrafts?.[draftK] !== undefined ? st.ghDrafts[draftK] : st.ghOriginalMap?.[draftK];
+    if (newVal !== undefined) st.ghIdeContent = newVal;
     if (window.__wevloCM && window.__wevloCMHostId === "ghCmHost" && window.__wevloCMPath === lastOpenedGhFile) {
       window.__wevloCM.setValue(st.ghIdeContent || "");
     }
@@ -973,6 +1183,40 @@ async function executeAiPlan(plan) {
     previewProjectId
   };
 }
+
+// Fallback: Apply any markdown code block directly to active file or prompt path
+window.applyChatCodeBlockToFile = async (btnEl) => {
+  const code = btnEl?.closest(".wevlo-code-wrap")?.querySelector("code")?.innerText || "";
+  if (!code) return;
+  const st = window.state || {};
+  const isGh = st.selectedGhRepo && st.githubToken && (st.ghIdeOpen || st.route === "#/github-build" || !st.projects?.length);
+  const defaultPath = isGh
+    ? st.ghIdeActivePath || "script.js"
+    : st.edActiveFile || "index.html";
+  const path = prompt("Which file path should receive this code?", defaultPath)?.trim();
+  if (!path) return;
+
+  try {
+    aiState.busy = true;
+    aiState.statusText = `Applying code to ${path}...`;
+    refreshAiUiOnly();
+    await executeAiPlan({
+      target: isGh ? "github" : "local",
+      summary: `Applied code to ${path}`,
+      actions: [
+        { type: "upsert_file", path, content: code },
+        { type: "open_file", path }
+      ]
+    });
+    window.showToast?.(`✔ Applied code to ${path}!`, "success");
+  } catch (e) {
+    window.showToast?.("Apply failed: " + e.message, "error");
+  } finally {
+    aiState.busy = false;
+    aiState.statusText = "";
+    refreshAiUiOnly();
+  }
+};
 
 // ======================================================
 // Multi-Thread Conversation Management
@@ -1188,7 +1432,7 @@ window.toggleSpeakAiMsg = (msgId) => {
 };
 
 // ======================================================
-// Undo, Manual Apply, Edit & Regenerate, Streaming Send
+// Undo (Including GitHub Push Revert), Manual Apply, Edit & Streaming
 // ======================================================
 window.revertAiSnapshot = async (snapshotId) => {
   const snap = aiState.snapshots.find((s) => s.id === snapshotId);
@@ -1208,9 +1452,33 @@ window.revertAiSnapshot = async (snapshotId) => {
 
   for (const gb of snap.ghBackups || []) {
     const k = `${gb.repoFull}::${gb.path}`;
+    if (gb.committed && st.githubToken) {
+      try {
+        if (gb.prevContent === null) {
+          const fData = await ghApiDirect(`/repos/${gb.repoFull}/contents/${gb.path}?ref=${encodeURIComponent(gb.branch || "main")}`);
+          await ghApiDirect(`/repos/${gb.repoFull}/contents/${gb.path}`, {
+            method: "DELETE",
+            body: JSON.stringify({ message: `Wevlo AI Undo: Delete ${gb.path}`, sha: fData.sha, branch: gb.branch || "main" })
+          });
+        } else {
+          await ghPutAiFile(gb.repoFull, gb.path, gb.prevContent, `Wevlo AI Undo: Restore ${gb.path}`, gb.branch || "main");
+        }
+      } catch {}
+    }
+
     if (gb.prevContent === null) {
       delete st.ghDrafts?.[k];
       delete st.ghDirtyMap?.[k];
+    } else if (gb.committed) {
+      delete st.ghDrafts?.[k];
+      delete st.ghDirtyMap?.[k];
+      if (!st.ghOriginalMap) st.ghOriginalMap = {};
+      st.ghOriginalMap[k] = gb.prevContent;
+      if (st.ghIdeActivePath === gb.path) {
+        st.ghIdeContent = gb.prevContent;
+        st.ghLastSavedContent = gb.prevContent;
+        st.ghIdeDirty = false;
+      }
     } else {
       if (!st.ghDrafts) st.ghDrafts = {};
       if (!st.ghDirtyMap) st.ghDirtyMap = {};
@@ -1297,7 +1565,6 @@ window.cancelEditAiMessage = () => {
 window.regenerateAiMessage = async (msgIdx) => {
   if (aiState.busy) return;
   const thread = getActiveThread();
-  // Remove target assistant message and anything after it, then resend
   thread.messages = thread.messages.slice(0, msgIdx);
   saveAiThreads();
   await runAiGenerationLoop(thread);
@@ -1306,15 +1573,19 @@ window.regenerateAiMessage = async (msgIdx) => {
 function updateStreamingBubbleDom(rawText) {
   const host = document.getElementById("wevloAiStreamBubble");
   if (!host) return;
-  const { visible, buildingActions } = getVisibleStreamingText(rawText);
+  const { visible, filesDetected, buildingActions } = getVisibleStreamingText(rawText);
   const rendered =
     typeof formatAiMarkdownHtml === "function"
       ? formatAiMarkdownHtml(visible || "")
       : escapeAiHtml(visible || "");
+  const fileBadges = filesDetected.length
+    ? ` (${filesDetected.map((f) => escapeAiHtml(f)).join(", ")})`
+    : "";
+
   host.innerHTML =
-    (rendered || `<span class="text-muted">Thinking...</span>`) +
+    (rendered || `<span class="text-muted">Analyzing &amp; writing...</span>`) +
     (buildingActions
-      ? `<div class="mt-2.5 p-2.5 rounded-xl bg-violet-500/15 border border-violet-500/35 text-[11px] font-bold text-violet-600 dark:text-violet-300 flex items-center gap-2"><span class="spinner"></span><span>⚡ Writing app files &amp; preparing auto-apply...</span></div>`
+      ? `<div class="mt-2.5 p-2.5 rounded-xl bg-violet-500/15 border border-violet-500/35 text-[11px] font-bold text-violet-600 dark:text-violet-300 flex items-center gap-2"><span class="spinner"></span><span>⚡ Writing full code${fileBadges}...</span></div>`
       : `<span class="inline-block w-2 h-3.5 bg-violet-500 ml-1 animate-pulse align-middle rounded-xs"></span>`);
 
   const scroller = document.getElementById("wevloAiScroll");
@@ -1324,7 +1595,7 @@ function updateStreamingBubbleDom(rawText) {
 async function runAiGenerationLoop(thread) {
   aiState.busy = true;
   aiState.streamingText = "";
-  aiState.statusText = "Reading workspace context...";
+  aiState.statusText = "Inspecting repo & project files...";
   aiState.abortCtrl = new AbortController();
   refreshAiUiOnly();
 
@@ -1337,7 +1608,7 @@ async function runAiGenerationLoop(thread) {
     const systemPrompt = buildAiSystemPrompt(ctx);
     const recentHistory = thread.messages.slice(-12);
 
-    aiState.statusText = `${AI_PROVIDERS[aiState.settings.provider]?.badge || "AI"} responding...`;
+    aiState.statusText = `${AI_PROVIDERS[aiState.settings.provider]?.badge || "AI"} writing...`;
     refreshAiUiOnly();
 
     const rawReply = await callAiModelStream(
@@ -1366,7 +1637,7 @@ async function runAiGenerationLoop(thread) {
     };
 
     if (plan && aiState.settings.autoApply) {
-      aiState.statusText = "Auto-applying changes...";
+      aiState.statusText = "Auto-applying & saving changes...";
       refreshAiUiOnly();
       const { appliedLog, snapshotId, previewProjectId } = await executeAiPlan(plan);
       assistantMsg.applied = true;
@@ -1430,7 +1701,6 @@ window.sendWevloAiMessage = async (forcedPrompt = null) => {
   aiState.pendingAttachments = [];
 
   if (aiState.editingMsgIdx !== null) {
-    // Edit existing message & drop subsequent turns
     const idx = aiState.editingMsgIdx;
     aiState.editingMsgIdx = null;
     thread.messages = thread.messages.slice(0, idx);
@@ -1461,7 +1731,7 @@ window.askAiToFixBuildError = async () => {
   refreshAiUiOnly();
   const prompt = errTxt
     ? `আমার GitHub APK Build ফেল করেছে। এই এররগুলো দেখো এবং ফাইল ঠিক করে দাও:\n${errTxt}`
-    : `আমার বর্তমান প্রজেক্টে কোনো সমস্যা বা এরর থাকলে খুঁজে বের করে ঠিক করে দাও।`;
+    : `আমার বর্তমান প্রজেক্টে কোনো ফাইল খালি থাকলে বা সমস্যা থাকলে তা খুঁজে বের করে সম্পূর্ণ কোড লিখে ঠিক করে দাও।`;
   await window.sendWevloAiMessage(prompt);
 };
 
@@ -1490,20 +1760,23 @@ window.clearWevloAiChat = () => {
   window.showToast?.("Current chat cleared!", "info");
 };
 // === END OF PART 2 OF 3 ===
-// === START OF FILE: wevlo-ai-agent.js (ADVANCED v2) — PART 3 OF 3 ===
+// === START OF FILE: wevlo-ai-agent.js (v3 FULL WORKING) — PART 3 OF 3 ===
 
 function formatAiMarkdownHtml(raw = "") {
   const escaped = escapeAiHtml(raw);
   const blocks = [];
 
-  // 1. Extract fenced code blocks
+  // 1. Extract fenced code blocks with Copy + 1-Tap Apply to File
   let text = escaped.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
     const idx = blocks.length;
     blocks.push(
       `<div class="wevlo-code-wrap my-2.5 rounded-2xl overflow-hidden border border-slate-700/60 bg-[#141225] text-slate-100 shadow-sm">
-        <div class="px-3 py-1.5 bg-[#1e1b38] flex items-center justify-between text-[10px] font-bold text-purple-300">
+        <div class="px-3 py-1.5 bg-[#1e1b38] flex items-center justify-between gap-2 text-[10px] font-bold text-purple-300">
           <span class="uppercase tracking-wider">${lang || "code"}</span>
-          <button type="button" onclick="navigator.clipboard?.writeText(this.closest('.wevlo-code-wrap').querySelector('code').innerText); window.showToast?.('Copied!','success')" class="px-2.5 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white">Copy</button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="applyChatCodeBlockToFile(this)" class="px-2.5 py-0.5 rounded-lg bg-violet-600/80 hover:bg-violet-600 text-white">⚡ Apply</button>
+            <button type="button" onclick="navigator.clipboard?.writeText(this.closest('.wevlo-code-wrap').querySelector('code').innerText); window.showToast?.('Copied!','success')" class="px-2.5 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white">Copy</button>
+          </div>
         </div>
         <pre class="p-3 text-[11px] font-mono overflow-x-auto leading-relaxed"><code>${code.replace(/\n$/, "")}</code></pre>
       </div>`
@@ -1535,11 +1808,10 @@ function formatAiMarkdownHtml(raw = "") {
       continue;
     }
 
-    // Markdown Table
     if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
       if (inList) { htmlLines.push(inList === "ul" ? "</ul>" : "</ol>"); inList = null; }
       if (/^\|[\s:-]+\|$/.test(trimmed.replace(/\|/g, "|").replace(/[^|:\-\s]/g, ""))) {
-        continue; // separator row
+        continue;
       }
       const cells = trimmed.slice(1, -1).split("|").map((c) => c.trim());
       if (!inTable) {
@@ -1554,7 +1826,6 @@ function formatAiMarkdownHtml(raw = "") {
       inTable = false;
     }
 
-    // Headings
     if (/^###\s+/.test(trimmed)) {
       if (inList) { htmlLines.push(inList === "ul" ? "</ul>" : "</ol>"); inList = null; }
       htmlLines.push(`<h4 class="font-extrabold text-xs sm:text-sm mt-2 mb-1 text-violet-700 dark:text-violet-300">${formatInline(trimmed.slice(4))}</h4>`);
@@ -1571,21 +1842,18 @@ function formatAiMarkdownHtml(raw = "") {
       continue;
     }
 
-    // Blockquote
     if (/^&gt;\s?/.test(trimmed)) {
       if (inList) { htmlLines.push(inList === "ul" ? "</ul>" : "</ol>"); inList = null; }
       htmlLines.push(`<blockquote class="border-l-2 border-violet-500 pl-3 py-0.5 my-1 text-muted italic">${formatInline(trimmed.replace(/^&gt;\s?/, ""))}</blockquote>`);
       continue;
     }
 
-    // Horizontal rule
     if (/^---+$/.test(trimmed)) {
       if (inList) { htmlLines.push(inList === "ul" ? "</ul>" : "</ol>"); inList = null; }
       htmlLines.push(`<hr class="border-soft my-2" />`);
       continue;
     }
 
-    // Unordered list
     if (/^[-*•]\s+/.test(trimmed)) {
       if (inList !== "ul") {
         if (inList) htmlLines.push("</ol>");
@@ -1596,7 +1864,6 @@ function formatAiMarkdownHtml(raw = "") {
       continue;
     }
 
-    // Ordered list
     if (/^\d+\.\s+/.test(trimmed)) {
       if (inList !== "ol") {
         if (inList) htmlLines.push("</ul>");
@@ -1665,9 +1932,12 @@ window.openWevloAiDrawer = (open = true) => {
 function getWorkspaceContextBadge() {
   const st = window.state || {};
   if (aiState.settings.mode === "chat") return "💬 Daily Chat";
-  if (st.ghIdeOpen && st.selectedGhRepo) return `🐙 ${st.selectedGhRepo.split("/")[1]}`;
   const lp = st.projects?.find((p) => p.id === st.activeProjectId) || st.projects?.[0];
-  if (lp) return `📁 ${lp.name}`;
+  if (st.selectedGhRepo && st.githubToken && (st.ghIdeOpen || st.route === "#/github-build" || !lp)) {
+    return `🐙 GitHub: ${st.selectedGhRepo.split("/")[1]}`;
+  }
+  if (lp) return `📁 App: ${lp.name}`;
+  if (st.selectedGhRepo && st.githubToken) return `🐙 GitHub: ${st.selectedGhRepo.split("/")[1]}`;
   return "✨ Ready";
 }
 
@@ -1737,7 +2007,7 @@ function renderAiSettingsInnerHtml() {
       <!-- Custom Memory / Instructions -->
       <div>
         <label class="font-bold text-muted">Custom Memory &amp; Instructions (সকল চ্যাটে মনে রাখবে)</label>
-        <textarea rows="2" placeholder="যেমন: আমার নাম..., সব সময় বাংলায় সহজভাবে উত্তর দেবে, অ্যাপ ডার্ক থিমে বানাবে..." oninput="aiState.settings.customMemory=this.value; saveAiSettings()" class="w-full mt-1 border border-soft rounded-2xl px-3.5 py-2.5 bg-transparent text-xs focus:outline-none focus:border-violet-500">${escapeAiHtml(s.customMemory || "")}</textarea>
+        <textarea rows="2" placeholder="যেমন: আমার নাম..., সব সময় বাংলায় সহজভাবে উত্তর দেবে..." oninput="aiState.settings.customMemory=this.value; saveAiSettings()" class="w-full mt-1 border border-soft rounded-2xl px-3.5 py-2.5 bg-transparent text-xs focus:outline-none focus:border-violet-500">${escapeAiHtml(s.customMemory || "")}</textarea>
       </div>
 
       <!-- Behavior Toggles -->
@@ -1765,10 +2035,10 @@ function renderAiSettingsInnerHtml() {
         <div class="flex items-center justify-between py-2.5 gap-2">
           <div>
             <b class="block">Auto-Push GitHub Changes</b>
-            <span class="text-[10px] text-muted">OFF রাখলে IDE Draft-এ থাকবে, ON রাখলে সরাসরি GitHub-এ পুশ হবে</span>
+            <span class="text-[10px] text-muted">ON রাখলে AI সরাসরি GitHub Repo-তে ফাইল সেভ/পুশ করবে</span>
           </div>
           <label class="toggle-switch">
-            <input type="checkbox" ${s.autoCommitGithub ? "checked" : ""} onchange="updateAiSetting('autoCommitGithub', this.checked)" />
+            <input type="checkbox" ${s.autoCommitGithub !== false ? "checked" : ""} onchange="updateAiSetting('autoCommitGithub', this.checked)" />
             <span class="toggle-slider"></span>
           </label>
         </div>
@@ -1827,13 +2097,16 @@ function renderAiChatInnerHtml(isFullPage = false) {
   const msgs = thread.messages || [];
 
   const quickChips = [
-    ["✨ ক্যালকুলেটর অ্যাপ বানাও", "একটি আধুনিক ও সুন্দর ক্যালকুলেটর ওয়েব অ্যাপ (HTML, CSS, JS) তৈরি করে দাও।"],
+    ["🔍 রেপোর খালি ফাইল ও কোড ঠিক করো", "আমার বর্তমান GitHub রিপোজিটরি বা প্রজেক্টের সব ফাইল পরীক্ষা করো। যে ফাইলে কোনো কোড লেখা নেই (খালি ফাইল) বা যে কারণে ওয়েবসাইট/অ্যাপ কাজ করছে না, অন্য ফাইলগুলো পড়ে সেই খালি ফাইলে সম্পূর্ণ কোড লিখে ঠিক করে দাও।"],
+    ["✨ ক্যালকুলেটর ওয়েব অ্যাপ বানাও", "একটি আধুনিক ও সুন্দর ক্যালকুলেটর ওয়েব অ্যাপ (HTML, CSS, JS) তৈরি করে দাও।"],
     ["📝 নোটস/টুডু অ্যাপ তৈরি করো", "সুন্দর ডিজাইনের একটি বাংলা/ইংরেজি To-Do Notes অ্যাপ বানিয়ে দাও যাতে ডেটা সেভ থাকে।"],
-    ["🛠 বর্তমান কোড ঠিক করো", "আমার বর্তমান প্রজেক্টের কোড চেক করে কোনো ভুল বা উন্নতির জায়গা থাকলে ঠিক করে দাও।"],
     ["💡 দৈনন্দিন রুটিন ও টিপস", "আজকের দিনটি প্রোডাক্টিভভাবে কাটানোর জন্য আমার একটি স্মার্ট ডেইলি রুটিন বানিয়ে দাও।"]
   ];
 
   const streamPreview = getVisibleStreamingText(aiState.streamingText || "");
+  const streamFilesTxt = streamPreview.filesDetected?.length
+    ? ` (${streamPreview.filesDetected.map((f) => escapeAiHtml(f)).join(", ")})`
+    : "";
 
   return `
     <div class="relative flex flex-col h-full w-full overflow-hidden">
@@ -1877,7 +2150,7 @@ function renderAiChatInnerHtml(isFullPage = false) {
                 <div class="w-14 h-14 rounded-3xl icon-box-purple mx-auto flex items-center justify-center text-2xl shadow-lg">✨</div>
                 <div class="space-y-1 max-w-sm mx-auto">
                   <p class="font-extrabold text-sm sm:text-base">আসসালামু আলাইকুম! আমি আপনার Wevlo AI</p>
-                  <p class="text-xs text-muted leading-relaxed">ছবি/ফাইল আপলোড করুন, ভয়েসে বলুন 🎤, অথবা লিখে দিন—অ্যাপ তৈরি থেকে দৈনন্দিন জীবনের যেকোনো সমস্যার সমাধান আমি এখানেই দেব!</p>
+                  <p class="text-xs text-muted leading-relaxed">আপনার GitHub রেপো/লোকাল কোড পড়ে খালি বা ভাঙা ফাইল ঠিক করা, নতুন অ্যাপ বানানো, ছবি/ফাইল দেখা ও ভয়েস চ্যাট—সব এখানেই হবে!</p>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-lg mx-auto text-left">
                   ${quickChips
@@ -1948,7 +2221,7 @@ function renderAiChatInnerHtml(isFullPage = false) {
                       </div>
                       <div class="flex items-center gap-3 text-[10px] text-muted px-1 font-bold">
                         <span>${escapeAiHtml(m.time || "")}</span>
-                        <button type="button" data-idx="${idx}" onclick="navigator.clipboard?.writeText(aiState.threads.find(t=>t.id===aiState.activeThreadId)?.messages[${idx}]?.content || ''); window.showToast?.('Copied!','success')" class="hover:text-violet-600">📋 Copy</button>
+                        <button type="button" onclick="navigator.clipboard?.writeText(aiState.threads.find(t=>t.id===aiState.activeThreadId)?.messages[${idx}]?.content || ''); window.showToast?.('Copied!','success')" class="hover:text-violet-600">📋 Copy</button>
                         <button type="button" onclick="toggleSpeakAiMsg('${m.id}')" class="${isSpeaking ? "text-violet-600" : "hover:text-violet-600"}">${isSpeaking ? "⏹ Stop Voice" : "🔊 Listen"}</button>
                         <button type="button" onclick="regenerateAiMessage(${idx})" class="hover:text-violet-600">🔄 Retry</button>
                       </div>
@@ -1968,7 +2241,7 @@ function renderAiChatInnerHtml(isFullPage = false) {
                   }
                   ${
                     streamPreview.buildingActions
-                      ? `<div class="mt-2.5 p-2.5 rounded-xl bg-violet-500/15 border border-violet-500/35 text-[11px] font-bold text-violet-600 flex items-center gap-2"><span class="spinner"></span><span>⚡ Writing app files &amp; preparing auto-apply...</span></div>`
+                      ? `<div class="mt-2.5 p-2.5 rounded-xl bg-violet-500/15 border border-violet-500/35 text-[11px] font-bold text-violet-600 dark:text-violet-300 flex items-center gap-2"><span class="spinner"></span><span>⚡ Writing full code${streamFilesTxt}...</span></div>`
                       : ""
                   }
                 </div>
@@ -2005,7 +2278,6 @@ function renderAiChatInnerHtml(isFullPage = false) {
             : ""
         }
 
-        <!-- Quick Mode + Attach + Voice Bar -->
         <div class="flex items-center justify-between gap-2 text-[11px]">
           <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <label class="px-2.5 py-1.5 rounded-xl surface-soft border border-soft font-bold cursor-pointer shrink-0 hover:border-violet-500/40" title="Attach Image or Code File">
@@ -2023,7 +2295,7 @@ function renderAiChatInnerHtml(isFullPage = false) {
         </div>
 
         <div class="flex items-end gap-2">
-          <textarea id="${inputId}" rows="1" placeholder="অ্যাপ বানাতে বা যেকোনো কিছু জানতে লিখুন..." oninput="aiState.inputDraft=this.value; this.style.height='auto'; this.style.height=Math.min(this.scrollHeight,120)+'px'" onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); sendWevloAiMessage()}" class="studio-input flex-1 border border-soft rounded-2xl px-4 py-2.5 bg-transparent text-xs focus:outline-none focus:border-violet-500 resize-none max-h-[120px]">${escapeAiHtml(aiState.inputDraft || "")}</textarea>
+          <textarea id="${inputId}" rows="1" placeholder="অ্যাপ বানাতে, খালি ফাইল ঠিক করতে বা যেকোনো কিছু জানতে লিখুন..." oninput="aiState.inputDraft=this.value; this.style.height='auto'; this.style.height=Math.min(this.scrollHeight,120)+'px'" onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); sendWevloAiMessage()}" class="studio-input flex-1 border border-soft rounded-2xl px-4 py-2.5 bg-transparent text-xs focus:outline-none focus:border-violet-500 resize-none max-h-[120px]">${escapeAiHtml(aiState.inputDraft || "")}</textarea>
           ${
             aiState.busy
               ? `<button type="button" onclick="stopWevloAiStream()" class="bg-rose-600 hover:bg-rose-700 text-white h-11 px-4 rounded-2xl text-xs font-extrabold shrink-0">⏹ Stop</button>`
@@ -2107,7 +2379,7 @@ export function renderWevloAiSettingsCard() {
         <span class="w-10 h-10 rounded-2xl icon-box-purple flex items-center justify-center text-lg">✨</span>
         <div>
           <h2 class="text-base font-extrabold">Wevlo AI Agent (Gemini • Groq • OpenAI)</h2>
-          <p class="text-[11px] text-muted">API Key, Model, Persona, Memory &amp; Streaming settings</p>
+          <p class="text-[11px] text-muted">API Key, Model, Persona, Memory &amp; GitHub Auto-Push settings</p>
         </div>
       </div>
       ${renderAiSettingsInnerHtml()}
