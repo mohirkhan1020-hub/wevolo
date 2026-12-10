@@ -1,1 +1,384 @@
-// Created with Wevlo Studio
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#7c3aed" />
+  <title>Wevlo Studio — AI Mobile App &amp; Web Builder</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+</head>
+<body class="app-bg text-main antialiased selection:bg-violet-500/20">
+
+  <div class="flex min-h-screen">
+    <!-- Mobile Sidebar Drawer Overlay -->
+    <div id="drawerOverlay" onclick="toggleDrawer(false)" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-40 hidden lg:hidden transition-opacity"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-50 h-screen w-[280px] surface-card border-r border-soft flex flex-col justify-between transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-out rounded-none shadow-2xl lg:shadow-none">
+      <div class="overflow-y-auto px-4 py-5 space-y-5 flex-1">
+        <!-- Brand Logo -->
+        <div class="flex items-center justify-between px-2">
+          <a href="#/" onclick="navigate('#/'); return false;" class="flex items-center gap-2.5 select-none group">
+            <span class="w-10 h-10 rounded-2xl icon-box-purple flex items-center justify-center shadow-lg group-hover:scale-105 transition">
+              <svg width="20" height="16" viewBox="0 0 36 28" fill="none">
+                <path d="M3 5L10.5 22L18 9L25.5 22L33 5" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+            <div>
+              <span class="text-lg font-extrabold tracking-tight block leading-none">Wevlo</span>
+              <span class="text-[10px] font-bold text-violet-600 tracking-widest uppercase">Studio AI Pro</span>
+            </div>
+          </a>
+          <button onclick="toggleDrawer(false)" class="lg:hidden p-2 rounded-xl text-muted hover:bg-violet-500/10 active:scale-95 transition">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <!-- Dynamic Navigation Links -->
+        <nav id="sidebarNav" class="space-y-1 text-[13px] font-medium"></nav>
+      </div>
+
+      <!-- Studio Footer Card -->
+      <div class="p-4 border-t border-soft pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div class="hero-lavender rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-2 font-bold text-xs">
+              <span class="w-7 h-7 rounded-xl icon-box-purple flex items-center justify-center">
+                <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+              </span>
+              Cloud APK + AI
+            </span>
+            <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600">READY</span>
+          </div>
+          <p class="text-[11px] text-muted leading-snug">
+            Java, Kotlin, Flutter, Capacitor, Python &amp; AI Builder.
+          </p>
+          <button onclick="navigate('#/github-build'); toggleDrawer(false)" class="w-full btn-purple py-2.5 rounded-xl text-xs font-bold">
+            Open GitHub IDE →
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col min-w-0 pb-28 lg:pb-8">
+      <!-- Clean Mobile-First Topbar Header -->
+      <header class="sticky top-0 z-30 surface-glass border-b border-soft">
+        <div class="max-w-5xl mx-auto px-3.5 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-2">
+          <div id="headerLeft" class="flex items-center gap-2.5 min-w-0"></div>
+
+          <div class="flex items-center gap-1.5 sm:gap-2 relative shrink-0">
+            <!-- Desktop Quick Toolbar -->
+            <div class="hidden md:flex items-center gap-2 mr-1">
+              <button onclick="window.openWevloAiDrawer?.(true)" class="px-3 py-1.5 rounded-xl border border-violet-500/35 bg-violet-500/10 text-violet-700 text-xs font-extrabold hover:bg-violet-500/20 transition flex items-center gap-1.5">
+                <span>✨</span> AI Agent
+              </button>
+              <button onclick="openTemplateSelectorModal()" class="px-3 py-1.5 rounded-xl border border-soft text-xs font-bold hover:bg-violet-500/10 transition flex items-center gap-1.5">
+                <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-violet-600"></i> Templates
+              </button>
+              <button onclick="exportFullAndroidZip()" class="px-3 py-1.5 rounded-xl border border-soft text-xs font-bold hover:bg-emerald-500/10 text-emerald-600 transition flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i> Export ZIP
+              </button>
+              <button onclick="openCloudBuildTerminal()" class="btn-purple px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-md flex items-center gap-1.5">
+                <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i> Build APK
+              </button>
+            </div>
+
+            <!-- Mobile Quick Tools Sheet Trigger -->
+            <button onclick="openMobileToolsSheet(true)" class="md:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-violet-600/12 border border-violet-500/25 text-violet-700 text-xs font-extrabold active:scale-95 transition">
+              <i data-lucide="zap" class="w-3.5 h-3.5 fill-current"></i>
+              <span>Tools</span>
+            </button>
+
+            <!-- Theme Toggle -->
+            <button onclick="toggleTheme()" title="Toggle Light/Dark Theme" class="flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full border border-soft text-xs font-bold hover:bg-violet-500/10 active:scale-95 transition">
+              <i id="themeIcon" data-lucide="sun" class="w-4 h-4 text-violet-600"></i>
+              <span id="themeLabel" class="hidden sm:inline">Light</span>
+            </button>
+
+            <!-- GitHub Icon (Desktop) -->
+            <button onclick="navigate('#/github-build')" title="GitHub Build Studio" class="hidden sm:flex p-2 rounded-full border border-soft text-muted hover:text-violet-600 hover:bg-violet-500/10 transition">
+              <i data-lucide="github" class="w-4 h-4"></i>
+            </button>
+
+            <!-- User Profile Menu -->
+            <button onclick="toggleAccountMenu()" class="flex items-center gap-1 focus:outline-none pl-0.5 active:scale-95 transition">
+              <div class="relative">
+                <div id="userAvatar" class="w-9 h-9 rounded-full btn-purple flex items-center justify-center font-bold text-sm">W</div>
+                <span class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></span>
+              </div>
+              <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-muted hidden sm:inline"></i>
+            </button>
+
+            <!-- Account Dropdown -->
+            <div id="accountMenu" class="hidden absolute right-0 top-12 w-72 surface-card rounded-3xl shadow-2xl p-4 z-50 space-y-3 animate-slide-up">
+              <div class="pb-3 border-b border-soft flex items-center gap-3">
+                <div class="w-10 h-10 rounded-2xl icon-box-purple flex items-center justify-center font-extrabold text-sm shrink-0">W</div>
+                <div class="min-w-0">
+                  <p id="accName" class="font-bold text-sm truncate">Not Signed In</p>
+                  <p id="accEmail" class="text-xs text-muted truncate">Connect GitHub or Google</p>
+                </div>
+              </div>
+              <div class="space-y-2">
+                <button onclick="loginWithGoogle()" class="w-full flex items-center justify-center gap-2 border border-soft hover:bg-violet-500/5 font-semibold text-xs py-3 rounded-2xl transition active:scale-[0.98]">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24">
+                    <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.5 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z" />
+                  </svg>
+                  Continue with Google
+                </button>
+                <button onclick="loginWithGithub()" class="w-full flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs py-3 rounded-2xl transition active:scale-[0.98]">
+                  <i data-lucide="github" class="w-4 h-4"></i>
+                  <span id="ghMenuLabel">Connect GitHub Account</span>
+                </button>
+                <button onclick="navigate('#/settings'); toggleAccountMenu()" class="w-full text-center text-xs font-bold text-violet-600 py-1.5">
+                  Settings &amp; AI Keys
+                </button>
+                <button id="btnLogoutMenu" onclick="confirmLogout()" class="hidden w-full text-rose-600 hover:bg-rose-500/10 font-bold text-xs py-2.5 rounded-2xl transition">
+                  Sign Out
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Dynamic View -->
+      <main id="appContent" class="max-w-5xl w-full mx-auto px-3.5 sm:px-5 py-4 sm:py-5 space-y-4 sm:space-y-5"></main>
+    </div>
+  </div>
+
+  <!-- Premium Mobile Floating Bottom Dock Navigation -->
+  <nav class="lg:hidden fixed bottom-[max(12px,env(safe-area-inset-bottom))] left-3 right-3 z-30">
+    <div class="bnav-dock surface-glass border border-soft rounded-[28px] px-1.5 py-1.5 grid grid-cols-5 gap-0.5">
+      <button onclick="navigate('#/')" data-bnav="#/" class="bnav-item flex flex-col items-center justify-center py-1.5 rounded-2xl gap-0.5 text-muted transition">
+        <i data-lucide="home" class="w-5 h-5"></i>
+        <span class="text-[10px] font-bold">Home</span>
+      </button>
+      <button onclick="navigate('#/ai')" data-bnav="#/ai" class="bnav-item flex flex-col items-center justify-center py-1.5 rounded-2xl gap-0.5 text-muted transition">
+        <i data-lucide="sparkles" class="w-5 h-5"></i>
+        <span class="text-[10px] font-bold">AI Agent</span>
+      </button>
+      <button onclick="navigate('#/github-build')" data-bnav="#/github-build" class="bnav-item flex flex-col items-center justify-center py-1.5 rounded-2xl gap-0.5 text-muted transition">
+        <i data-lucide="github" class="w-5 h-5"></i>
+        <span class="text-[10px] font-bold">GitHub</span>
+      </button>
+      <button onclick="navigate('#/projects')" data-bnav="#/projects" class="bnav-item flex flex-col items-center justify-center py-1.5 rounded-2xl gap-0.5 text-muted transition">
+        <i data-lucide="folder" class="w-5 h-5"></i>
+        <span class="text-[10px] font-bold">Projects</span>
+      </button>
+      <button onclick="navigate('#/settings')" data-bnav="#/settings" class="bnav-item flex flex-col items-center justify-center py-1.5 rounded-2xl gap-0.5 text-muted transition">
+        <i data-lucide="settings" class="w-5 h-5"></i>
+        <span class="text-[10px] font-bold">Settings</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Mobile Quick Tools Bottom Sheet -->
+  <div id="mobileToolsSheet" onclick="if(event.target===this) openMobileToolsSheet(false)" class="fixed inset-0 z-[58] hidden items-end justify-center bg-slate-950/60 backdrop-blur-sm">
+    <div class="surface-card w-full rounded-t-[30px] p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-slide-up">
+      <div class="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto"></div>
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold">Studio Quick Tools</h3>
+          <p class="text-[11px] text-muted">One-tap actions for your mobile workflow</p>
+        </div>
+        <button onclick="openMobileToolsSheet(false)" class="p-2 rounded-full bg-violet-500/10 text-muted">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <button onclick="openMobileToolsSheet(false); window.openWevloAiDrawer?.(true)" class="w-full p-4 rounded-2xl btn-purple flex items-center justify-between text-left">
+        <div class="flex items-center gap-3">
+          <span class="text-xl">✨</span>
+          <div>
+            <span class="block text-sm font-extrabold">Wevlo AI Agent (Build &amp; Chat)</span>
+            <span class="text-[10px] text-violet-100 font-medium">Create apps, fix code errors &amp; daily help</span>
+          </div>
+        </div>
+        <span class="text-xs font-extrabold">Open →</span>
+      </button>
+      <div class="grid grid-cols-2 gap-2.5 text-xs font-bold">
+        <button onclick="openMobileToolsSheet(false); openCloudBuildTerminal()" class="p-4 rounded-2xl surface-soft border border-soft flex flex-col items-start gap-2 text-left active:scale-95 transition">
+          <i data-lucide="play" class="w-5 h-5 text-violet-600 fill-current"></i>
+          <div>
+            <span class="block text-sm font-extrabold">Build APK</span>
+            <span class="text-[10px] text-muted font-medium">Compile on GitHub</span>
+          </div>
+        </button>
+        <button onclick="openMobileToolsSheet(false); navigate('#/github-build')" class="p-4 rounded-2xl surface-soft border border-soft flex flex-col items-start gap-2 text-left active:scale-95 transition">
+          <i data-lucide="upload-cloud" class="w-5 h-5 text-sky-600"></i>
+          <div>
+            <span class="block text-sm font-extrabold">Import ZIP</span>
+            <span class="text-[10px] text-muted font-medium">Update or Clean Repo</span>
+          </div>
+        </button>
+        <button onclick="openMobileToolsSheet(false); exportFullAndroidZip()" class="p-4 rounded-2xl surface-soft border border-soft flex flex-col items-start gap-2 text-left active:scale-95 transition">
+          <i data-lucide="download" class="w-5 h-5 text-emerald-500"></i>
+          <div>
+            <span class="block text-sm font-extrabold">Export ZIP</span>
+            <span class="text-[10px] text-muted font-medium">Download Project</span>
+          </div>
+        </button>
+        <button onclick="openMobileToolsSheet(false); openTemplateSelectorModal()" class="p-4 rounded-2xl surface-soft border border-soft flex flex-col items-start gap-2 text-left active:scale-95 transition">
+          <i data-lucide="layout-grid" class="w-5 h-5 text-amber-500"></i>
+          <div>
+            <span class="block text-sm font-extrabold">Templates</span>
+            <span class="text-[10px] text-muted font-medium">Starter Layouts</span>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Project Modal -->
+  <div id="newProjectModal" onclick="if(event.target===this) closeNewProjectModal()" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm">
+    <div class="surface-card w-full sm:max-w-md rounded-t-[30px] sm:rounded-[28px] p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-slide-up">
+      <div class="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto sm:hidden"></div>
+      <div class="flex items-center justify-between">
+        <h3 class="text-xl font-extrabold">New project</h3>
+        <button onclick="closeNewProjectModal()" class="p-2 rounded-full hover:bg-violet-500/10 text-muted">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <input id="modalProjName" type="text" placeholder="Enter project name..." class="studio-input w-full px-4 py-3.5 rounded-2xl border-2 border-violet-500/60 focus:outline-none focus:border-violet-600 text-sm font-semibold bg-transparent" />
+      <div class="space-y-2.5">
+        <button type="button" onclick="selectModalType('html')" data-ptype="html" class="ptype-card active w-full text-left p-4 rounded-2xl border transition flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-violet-500/15 text-violet-600 flex items-center justify-center shrink-0"><i data-lucide="file-code" class="w-5 h-5"></i></span>
+          <div>
+            <p class="font-bold text-sm">HTML page</p>
+            <p class="text-xs text-muted">Single-page web project</p>
+          </div>
+        </button>
+        <button type="button" onclick="selectModalType('multifile')" data-ptype="multifile" class="ptype-card w-full text-left p-4 rounded-2xl border transition flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-600 flex items-center justify-center shrink-0"><i data-lucide="folders" class="w-5 h-5"></i></span>
+          <div>
+            <p class="font-bold text-sm">Multi file</p>
+            <p class="text-xs text-muted">HTML, CSS, and JS files</p>
+          </div>
+        </button>
+        <button type="button" onclick="selectModalType('webview')" data-ptype="webview" class="ptype-card w-full text-left p-4 rounded-2xl border transition flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0"><i data-lucide="smartphone" class="w-5 h-5"></i></span>
+          <div>
+            <p class="font-bold text-sm">WebView app</p>
+            <p class="text-xs text-muted">Website URL to Android APK</p>
+          </div>
+        </button>
+      </div>
+      <button onclick="confirmCreateProject()" class="w-full btn-purple py-3.5 rounded-2xl font-bold text-sm">
+        Create project →
+      </button>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirmModal" class="fixed inset-0 z-[55] hidden items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm sm:p-4">
+    <div class="surface-card w-full sm:max-w-sm rounded-t-[28px] sm:rounded-[24px] p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-slide-up">
+      <div class="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto sm:hidden"></div>
+      <div class="flex items-center gap-3">
+        <span class="w-11 h-11 rounded-2xl bg-rose-500/15 text-rose-600 flex items-center justify-center shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </span>
+        <div>
+          <h4 id="confirmTitle" class="font-extrabold text-base">Confirm Action</h4>
+          <p id="confirmMsg" class="text-xs text-muted mt-0.5">Are you sure you want to proceed?</p>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:flex gap-2.5 sm:justify-end pt-2">
+        <button onclick="closeConfirmModal()" class="px-4 py-3 sm:py-2 rounded-2xl sm:rounded-full border border-soft text-xs font-bold">Cancel</button>
+        <button id="confirmOkBtn" class="px-5 py-3 sm:py-2 rounded-2xl sm:rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Guide Detail Modal -->
+  <div id="guideModal" class="fixed inset-0 z-[55] hidden items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm sm:p-4">
+    <div class="surface-card w-full sm:max-w-lg rounded-t-[28px] sm:rounded-[26px] p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl animate-slide-up max-h-[85vh] overflow-y-auto">
+      <div class="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto sm:hidden"></div>
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span id="guideCatBadge" class="text-[10px] font-bold bg-violet-100 text-violet-700 px-2.5 py-0.5 rounded-full">Guide</span>
+          <h3 id="guideTitle" class="text-lg font-extrabold mt-1.5">Guide Title</h3>
+        </div>
+        <button onclick="document.getElementById('guideModal').classList.add('hidden'); document.getElementById('guideModal').classList.remove('flex')" class="p-2 rounded-full hover:bg-violet-500/10">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p id="guideBody" class="text-xs leading-relaxed text-muted"></p>
+      <div class="pt-2 flex justify-end">
+        <button id="guideActionBtn" class="w-full sm:w-auto btn-purple px-5 py-3 sm:py-2.5 rounded-2xl sm:rounded-full text-xs font-bold">Open Feature →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-16 sm:top-20 left-1/2 -translate-x-1/2 z-[80] hidden text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-xl"></div>
+
+  <!-- Quick Sheet Helper -->
+  <script>
+    window.openMobileToolsSheet = function (open) {
+      var el = document.getElementById("mobileToolsSheet");
+      if (!el) return;
+      if (open) {
+        el.classList.remove("hidden");
+        el.classList.add("flex");
+        if (window.lucide) window.lucide.createIcons();
+      } else {
+        el.classList.add("hidden");
+        el.classList.remove("flex");
+      }
+    };
+  </script>
+
+  <!-- App Entry Scripts -->
+  <script type="module" src="app.js"></script>
+  <script type="module" src="wevlo-ai-agent.js"></script>
+  <script src="wevlo-pro-engine.js"></script>
+
+  <!-- Wevlo Auto-Update Notice Modal & Checker -->
+  <div id="wevloUpdateModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.75); backdrop-filter:blur(6px); z-index:99999; align-items:center; justify-content:center; padding:20px; font-family:'Plus Jakarta Sans',sans-serif;">
+    <div style="background:#ffffff; color:#0f172a; border-radius:28px; padding:26px; max-width:340px; width:100%; text-align:center; box-shadow:0 24px 50px rgba(0,0,0,0.35); border:1px solid #e2e8f0;">
+      <div style="width:54px; height:54px; background:linear-gradient(135deg,#ede9fe,#ddd6fe); color:#7c3aed; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 14px auto; font-size:26px;">🚀</div>
+      <h3 style="margin:0 0 8px 0; font-size:18px; font-weight:800;">নতুন আপডেট এসেছে!</h3>
+      <p id="wevloUpdateText" style="font-size:12px; color:#64748b; margin:0 0 22px 0; line-height:1.6;">
+        অ্যাপের নতুন ভার্সন পাওয়া গেছে। নতুন ফিচার পেতে এখনই আপডেট করে নিন।
+      </p>
+      <div style="display:flex; gap:10px;">
+        <button onclick="document.getElementById('wevloUpdateModal').style.display='none'" style="flex:1; padding:12px; border-radius:16px; border:1px solid #cbd5e1; background:#f8fafc; font-size:12px; font-weight:700; color:#64748b; cursor:pointer;">পরে করব</button>
+        <a id="wevloDownloadBtn" href="#" target="_blank" style="flex:1; padding:12px; border-radius:16px; border:none; background:linear-gradient(135deg,#7c3aed,#4f46e5); color:#ffffff; font-size:12px; font-weight:700; text-decoration:none; display:inline-block; line-height:18px;">আপডেট করুন</a>
+      </div>
+    </div>
+  </div>
+  <script>
+  (async function checkForAppUpdates() {
+    const CURRENT_INSTALLED_CODE = 2;
+    const REMOTE_VERSION_URL = "https://raw.githubusercontent.com/mohirkhan1020-hub/wevlo-app/main/version.json";
+    try {
+      const res = await fetch(REMOTE_VERSION_URL + "?t=" + Date.now());
+      if (!res.ok) return;
+      const remoteData = await res.json();
+      if (remoteData && remoteData.versionCode && Number(remoteData.versionCode) > CURRENT_INSTALLED_CODE) {
+        document.getElementById("wevloUpdateText").innerText =
+          `নতুন ভার্সন (v${remoteData.versionName}) রিলিজ হয়েছে! আগের অ্যাপ ডিলিট না করেই এখনই আপডেট করুন।`;
+        document.getElementById("wevloDownloadBtn").href =
+          remoteData.apkUrl || "https://github.com/mohirkhan1020-hub/wevlo-app/releases/latest/download/app-release.apk";
+        document.getElementById("wevloUpdateModal").style.display = "flex";
+      }
+    } catch {}
+  })();
+  </script>
+</body>
+</html>
